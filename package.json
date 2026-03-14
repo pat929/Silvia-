@@ -1,0 +1,14 @@
+{
+  "name": "senior-tech-help-portal",
+  "version": "1.0.0",
+  "description": "Simple tech help request portal for seniors",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.3",
+    "nodemailer": "^6.9.13",
+    "dotenv": "^16.4.5"
+  }
+}
