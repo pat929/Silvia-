@@ -1,0 +1,105 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  role         String    @default("CUSTOMER")
+  name         String
+  phone        String?
+  createdAt    DateTime  @default(now())
+  customer     Customer?
+}
+
+model Customer {
+  id               String            @id @default(cuid())
+  userId           String            @unique
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  address          String?
+  notes            String?
+  devices          Device[]
+  smartHomeDevices SmartHomeDevice[]
+  networkSetup     NetworkSetup?
+  serviceRecords   ServiceRecord[]
+  serviceRequests  ServiceRequest[]
+}
+
+model Device {
+  id           String   @id @default(cuid())
+  customerId   String
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name         String
+  make         String?
+  model        String?
+  serialNumber String?
+  purchaseYear Int?
+  notes        String?
+  category     String   @default("OTHER")
+  createdAt    DateTime @default(now())
+}
+
+model SmartHomeDevice {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type       String
+  brand      String?
+  model      String?
+  location   String?
+  notes      String?
+  createdAt  DateTime @default(now())
+}
+
+model NetworkSetup {
+  id           String   @id @default(cuid())
+  customerId   String   @unique
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  isp          String?
+  routerMake   String?
+  routerModel  String?
+  wifiNetworks String?
+  notes        String?
+  updatedAt    DateTime @updatedAt
+}
+
+model ServiceRecord {
+  id             String   @id @default(cuid())
+  customerId     String
+  customer       Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  date           DateTime
+  serviceType    String
+  technicianName String?
+  summary        String?
+  status         String   @default("SCHEDULED")
+  createdAt      DateTime @default(now())
+}
+
+model ResourceArticle {
+  id        String   @id @default(cuid())
+  title     String
+  content   String
+  category  String
+  tags      String?
+  published Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ServiceRequest {
+  id            String    @id @default(cuid())
+  customerId    String
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  description   String
+  preferredDate DateTime?
+  urgency       String    @default("MEDIUM")
+  status        String    @default("PENDING")
+  adminNotes    String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
