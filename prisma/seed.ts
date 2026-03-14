@@ -1,7 +1,10 @@
+import "dotenv/config"
 import { PrismaClient } from "@prisma/client"
+import { PrismaLibSql } from "@prisma/adapter-libsql"
 import bcrypt from "bcryptjs"
 
-const prisma = new PrismaClient()
+const adapter = new PrismaLibSql({ url: process.env.DATABASE_URL ?? "file:./dev.db" })
+const prisma = new PrismaClient({ adapter })
 
 async function main() {
   // Admin user
