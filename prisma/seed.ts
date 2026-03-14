@@ -6,7 +6,143 @@ import bcrypt from "bcryptjs"
 const adapter = new PrismaLibSql({ url: process.env.DATABASE_URL ?? "file:./dev.db" })
 const prisma = new PrismaClient({ adapter })
 
+// All dates from the Event Tracker sheet (Jan–Mar 2026, Client type only)
+// Each entry: { date, status }
+const COMPLETED = "COMPLETED"
+const SCHEDULED = "SCHEDULED"
+
+const clients: Array<{
+  name: string
+  email: string
+  sessions: { date: string; status: string }[]
+}> = [
+  {
+    name: "Nick Danforth",
+    email: "nick.danforth@example.com",
+    sessions: [
+      { date: "2026-01-05", status: COMPLETED },
+      { date: "2026-01-12", status: COMPLETED },
+      { date: "2026-02-10", status: COMPLETED },
+      { date: "2026-02-19", status: COMPLETED },
+      { date: "2026-02-27", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Lynda Fairbanks",
+    email: "lynda.fairbanks@example.com",
+    sessions: [
+      { date: "2026-01-12", status: COMPLETED },
+      { date: "2026-02-27", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Betty Zep",
+    email: "betty.zep@example.com",
+    sessions: [
+      { date: "2026-02-11", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Rinda Burley",
+    email: "rinda.burley@example.com",
+    sessions: [
+      { date: "2026-02-10", status: COMPLETED },
+      { date: "2026-03-10", status: COMPLETED },
+      { date: "2026-03-13", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Dick Boden",
+    email: "dick.boden@example.com",
+    sessions: [
+      { date: "2026-02-11", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Eileen Quirk",
+    email: "eileen.quirk@example.com",
+    sessions: [
+      { date: "2026-02-11", status: COMPLETED },
+      { date: "2026-03-03", status: COMPLETED },
+      { date: "2026-03-11", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Corky Everly",
+    email: "corky.everly@example.com",
+    sessions: [
+      { date: "2026-02-17", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Julie Hyde",
+    email: "julie.hyde@example.com",
+    sessions: [
+      { date: "2026-02-19", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Paula Dillon",
+    email: "paula.dillon@example.com",
+    sessions: [
+      { date: "2026-02-20", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Maragaret Sampson",
+    email: "maragaret.sampson@example.com",
+    sessions: [
+      { date: "2026-02-27", status: COMPLETED },
+      { date: "2026-03-05", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Nina Danforth",
+    email: "nina.danforth@example.com",
+    sessions: [
+      { date: "2026-02-27", status: COMPLETED },
+      { date: "2026-03-06", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Heidi Everleigh",
+    email: "heidi.everleigh@example.com",
+    sessions: [
+      { date: "2026-03-03", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Pam Boden",
+    email: "pam.boden@example.com",
+    sessions: [
+      { date: "2026-03-04", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Eileen Schaubert",
+    email: "eileen.schaubert@example.com",
+    sessions: [
+      { date: "2026-03-06", status: COMPLETED },
+      { date: "2026-03-13", status: COMPLETED },
+    ],
+  },
+  {
+    name: "Pat Ferguson",
+    email: "pat.ferguson@example.com",
+    sessions: [
+      { date: "2026-03-10", status: COMPLETED },
+      { date: "2026-03-11", status: COMPLETED },
+    ],
+  },
+]
+
 async function main() {
+  // Remove old placeholder test customers
+  for (const email of ["john.doe@example.com", "jane.smith@example.com"]) {
+    const old = await prisma.user.findUnique({ where: { email } })
+    if (old) await prisma.user.delete({ where: { email } })
+  }
+
   // Admin user
   const adminHash = await bcrypt.hash("admin123", 12)
   await prisma.user.upsert({
@@ -20,197 +156,44 @@ async function main() {
     },
   })
 
-  // Customer 1: John Doe
-  const customer1Hash = await bcrypt.hash("customer123", 12)
-  const user1 = await prisma.user.upsert({
-    where: { email: "john.doe@example.com" },
-    update: {},
-    create: {
-      email: "john.doe@example.com",
-      name: "John Doe",
-      phone: "555-0101",
-      passwordHash: customer1Hash,
-      role: "CUSTOMER",
-    },
-  })
+  const defaultPassword = await bcrypt.hash("welcome123", 12)
 
-  let john = await prisma.customer.findUnique({ where: { userId: user1.id } })
-  if (!john) {
-    john = await prisma.customer.create({
-      data: {
-        userId: user1.id,
-        address: "123 Main St, Springfield",
-        notes: "Prefers afternoon appointments",
-      },
+  for (const client of clients) {
+    // Create user if not exists
+    let user = await prisma.user.findUnique({ where: { email: client.email } })
+    if (!user) {
+      user = await prisma.user.create({
+        data: {
+          email: client.email,
+          name: client.name,
+          passwordHash: defaultPassword,
+          role: "CUSTOMER",
+        },
+      })
+    }
+
+    // Create customer profile if not exists
+    let customer = await prisma.customer.findUnique({ where: { userId: user.id } })
+    if (!customer) {
+      customer = await prisma.customer.create({
+        data: { userId: user.id },
+      })
+    }
+
+    // Add service records (skip if already have records for this customer)
+    const existingRecords = await prisma.serviceRecord.count({
+      where: { customerId: customer.id },
     })
-
-    await prisma.device.createMany({
-      data: [
-        {
-          customerId: john.id,
-          name: "Living Room TV",
-          make: "Samsung",
-          model: "QN65Q80C",
-          purchaseYear: 2022,
-          category: "TV",
-        },
-        {
-          customerId: john.id,
-          name: "MacBook Pro",
-          make: "Apple",
-          model: 'MacBook Pro 14"',
-          purchaseYear: 2023,
-          category: "COMPUTER",
-        },
-        {
-          customerId: john.id,
-          name: "iPhone 15",
-          make: "Apple",
-          model: "iPhone 15 Pro",
-          purchaseYear: 2023,
-          category: "PHONE",
-        },
-      ],
-    })
-
-    await prisma.smartHomeDevice.createMany({
-      data: [
-        {
-          customerId: john.id,
-          type: "thermostat",
-          brand: "Nest",
-          model: "Learning Thermostat",
-          location: "Hallway",
-        },
-        {
-          customerId: john.id,
-          type: "doorbell",
-          brand: "Ring",
-          model: "Video Doorbell Pro 2",
-          location: "Front Door",
-        },
-        {
-          customerId: john.id,
-          type: "camera",
-          brand: "Arlo",
-          model: "Pro 4",
-          location: "Backyard",
-        },
-      ],
-    })
-
-    await prisma.networkSetup.create({
-      data: {
-        customerId: john.id,
-        isp: "Comcast Xfinity",
-        routerMake: "Netgear",
-        routerModel: "Orbi RBK863S",
-        wifiNetworks: JSON.stringify([
-          { name: "Doe-Home-5G", band: "5GHz" },
-          { name: "Doe-Home-2G", band: "2.4GHz" },
-          { name: "Doe-IoT", band: "2.4GHz" },
-        ]),
-        notes: "Mesh system covers 3 floors",
-      },
-    })
-
-    await prisma.serviceRecord.createMany({
-      data: [
-        {
-          customerId: john.id,
-          date: new Date("2025-08-10"),
-          serviceType: "Initial Setup",
-          technicianName: "Mike T.",
-          summary:
-            "Completed initial home tech audit. Documented all devices and set up network.",
-          status: "COMPLETED",
-        },
-        {
-          customerId: john.id,
-          date: new Date("2025-11-15"),
-          serviceType: "Network Upgrade",
-          technicianName: "Mike T.",
-          summary:
-            "Installed new Orbi mesh system across all 3 floors. Configured all smart home devices on new network.",
-          status: "COMPLETED",
-        },
-        {
-          customerId: john.id,
-          date: new Date("2026-03-20"),
-          serviceType: "Smart Home Integration",
-          technicianName: "Mike T.",
-          summary: "Connecting Ring doorbell and Arlo cameras to Alexa ecosystem.",
-          status: "SCHEDULED",
-        },
-      ],
-    })
-
-    await prisma.serviceRequest.create({
-      data: {
-        customerId: john.id,
-        description:
-          "Living Room TV is not connecting to the home network after recent router upgrade. Shows connected but no internet access.",
-        urgency: "MEDIUM",
-        status: "PENDING",
-        preferredDate: new Date("2026-03-25"),
-      },
-    })
-  }
-
-  // Customer 2: Jane Smith
-  const customer2Hash = await bcrypt.hash("customer123", 12)
-  const user2 = await prisma.user.upsert({
-    where: { email: "jane.smith@example.com" },
-    update: {},
-    create: {
-      email: "jane.smith@example.com",
-      name: "Jane Smith",
-      phone: "555-0202",
-      passwordHash: customer2Hash,
-      role: "CUSTOMER",
-    },
-  })
-
-  let jane = await prisma.customer.findUnique({ where: { userId: user2.id } })
-  if (!jane) {
-    jane = await prisma.customer.create({
-      data: {
-        userId: user2.id,
-        address: "456 Oak Ave, Shelbyville",
-      },
-    })
-
-    await prisma.device.createMany({
-      data: [
-        {
-          customerId: jane.id,
-          name: "Dell XPS 15",
-          make: "Dell",
-          model: "XPS 15 9530",
-          purchaseYear: 2024,
-          category: "COMPUTER",
-        },
-        {
-          customerId: jane.id,
-          name: "iPad Pro",
-          make: "Apple",
-          model: "iPad Pro 12.9\"",
-          purchaseYear: 2023,
-          category: "TABLET",
-        },
-      ],
-    })
-
-    await prisma.serviceRecord.create({
-      data: {
-        customerId: jane.id,
-        date: new Date("2026-02-05"),
-        serviceType: "Device Setup",
-        technicianName: "Sarah K.",
-        summary: "Set up new Dell XPS laptop and configured email, cloud storage, and security software.",
-        status: "COMPLETED",
-      },
-    })
+    if (existingRecords === 0) {
+      await prisma.serviceRecord.createMany({
+        data: client.sessions.map((s) => ({
+          customerId: customer!.id,
+          date: new Date(s.date),
+          serviceType: "Client Session",
+          status: s.status,
+        })),
+      })
+    }
   }
 
   // Resource articles
@@ -259,16 +242,14 @@ Most modern routers broadcast on two frequency bands. Choosing the right one mak
 - Longer range, better at penetrating walls
 - Slower speeds (up to ~150 Mbps typical)
 - More congested (many devices and neighboring networks use it)
-- Used by: smart plugs, thermostats, security cameras, older laptops
 
 ## 5GHz Band
 
-**Best for:** Streaming, gaming, computers close to the router
+**Best for:** Streaming, video calls, computers close to the router
 
 - Shorter range, blocked more by walls
 - Much faster speeds (up to ~1 Gbps+)
 - Less congested
-- Used by: streaming devices, gaming consoles, laptops in the same room
 
 ## Quick Guide
 
@@ -276,9 +257,8 @@ Most modern routers broadcast on two frequency bands. Choosing the right one mak
 |----------|-----------------|
 | Streaming 4K video | 5GHz |
 | Smart thermostat | 2.4GHz |
-| Gaming | 5GHz |
-| Security cameras | 2.4GHz |
 | Video calls | 5GHz |
+| Security cameras | 2.4GHz |
 | Smart lights | 2.4GHz |
 
 ## Tip: Name Your Networks Differently
@@ -286,43 +266,6 @@ Most modern routers broadcast on two frequency bands. Choosing the right one mak
 Name your networks \`Home-5G\` and \`Home-2.4G\` so you can easily connect each device to the right band.`,
           category: "Tips & Tricks",
           tags: JSON.stringify(["wifi", "networking", "speed"]),
-          published: true,
-        },
-        {
-          title: "Setting Up Your Smart Home Hub",
-          content: `# Setting Up Your Smart Home Hub
-
-A smart home hub is the brain of your connected home. Here's how to get started.
-
-## Choosing a Hub
-
-Popular options:
-- **Amazon Echo (Alexa)** — Best for Amazon ecosystem, wide device support
-- **Google Nest Hub** — Best for Google services users
-- **Apple HomePod** — Best for iPhone/Mac users (HomeKit)
-- **Samsung SmartThings** — Best for mixing different brands
-
-## Before You Start
-
-- [ ] Stable 2.4GHz WiFi network (most smart devices use 2.4GHz)
-- [ ] Smartphone with the hub's app installed
-- [ ] List of devices you want to connect
-
-## Basic Setup Steps
-
-1. Place hub centrally in your home for best coverage
-2. Download the companion app (Alexa, Google Home, etc.)
-3. Create/sign in to your account
-4. Follow in-app setup for the hub
-5. Add devices one at a time using the "Add Device" flow
-
-## Common Issues
-
-**Device won't connect:** Make sure you're connecting to 2.4GHz, not 5GHz
-**Hub not found:** Place hub and phone on same network during setup
-**Slow response:** Hub may be too far from router — consider a WiFi extender`,
-          category: "How-To Guides",
-          tags: JSON.stringify(["smart home", "hub", "alexa", "setup"]),
           published: true,
         },
         {
@@ -357,29 +300,43 @@ Unless you specifically need it, turn off "Remote Management" or "Remote Access"
           published: true,
         },
         {
-          title: "Draft: Smart TV Buying Guide 2026",
-          content: `# Smart TV Buying Guide 2026
+          title: "Setting Up Your Smart Home Hub",
+          content: `# Setting Up Your Smart Home Hub
 
-*Coming soon — draft in progress*
+A smart home hub is the brain of your connected home. Here's how to get started.
 
-## What to Look For
+## Choosing a Hub
 
-- Resolution (4K vs 8K)
-- HDR support
-- Smart platform (Roku, Google TV, Fire TV, webOS)
-- ...`,
-          category: "Product Recommendations",
-          tags: JSON.stringify(["tv", "buying guide"]),
-          published: false,
+Popular options:
+- **Amazon Echo (Alexa)** — Best for Amazon ecosystem, wide device support
+- **Google Nest Hub** — Best for Google services users
+- **Apple HomePod** — Best for iPhone/Mac users (HomeKit)
+
+## Basic Setup Steps
+
+1. Place hub centrally in your home for best coverage
+2. Download the companion app (Alexa, Google Home, etc.)
+3. Create/sign in to your account
+4. Follow in-app setup for the hub
+5. Add devices one at a time using the "Add Device" flow
+
+## Common Issues
+
+**Device won't connect:** Make sure you're on 2.4GHz, not 5GHz
+**Hub not found:** Place hub and phone on same network during setup
+**Slow response:** Hub may be too far from router — consider a WiFi extender`,
+          category: "How-To Guides",
+          tags: JSON.stringify(["smart home", "hub", "alexa", "setup"]),
+          published: true,
         },
       ],
     })
   }
 
   console.log("✅ Seed complete")
-  console.log("   Admin: admin@silvia.local / admin123")
-  console.log("   Customer: john.doe@example.com / customer123")
-  console.log("   Customer: jane.smith@example.com / customer123")
+  console.log("   Admin:    admin@silvia.local / admin123")
+  console.log("   Clients:  <first>.<last>@example.com / welcome123")
+  console.log(`   ${clients.length} clients seeded with session history`)
 }
 
 main()
