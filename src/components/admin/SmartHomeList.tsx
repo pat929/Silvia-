@@ -61,7 +61,20 @@ export function SmartHomeList({ customerId, devices: initialDevices }: SmartHome
 
     if (editingDevice) {
       await updateSmartHomeDevice(editingDevice.id, data)
-      setDevices((prev) => prev.map((d) => (d.id === editingDevice.id ? { ...d, ...data } : d)))
+      setDevices((prev) =>
+        prev.map((d) =>
+          d.id === editingDevice.id
+            ? {
+                ...d,
+                type: data.type ?? d.type,
+                brand: data.brand ?? null,
+                model: data.model ?? null,
+                location: data.location ?? null,
+                notes: data.notes ?? null,
+              }
+            : d
+        )
+      )
     } else {
       await createSmartHomeDevice(customerId, data)
       window.location.reload()
